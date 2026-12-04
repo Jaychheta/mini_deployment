@@ -90,7 +90,7 @@ const processPushWebhook = async (deliveryId, payload) => {
     `SELECT p.id, p.user_id, p.name, p.branch, p.repository_url
      FROM projects p
      WHERE (p.github_repository_id = $1 OR p.repository_url ILIKE $2 OR p.repository_url ILIKE $3)
-       AND (p.branch = $4 OR p.branch = 'main' OR p.branch = 'master')`,
+       AND p.branch = $4`,
     [
       githubRepoId,
       `%github.com/${repoFullName}%`,
@@ -116,6 +116,12 @@ const processPushWebhook = async (deliveryId, payload) => {
     return { status: 'ignored', message: 'Commit is already deployed and live' };
   }
 
+  const deploymentService = require('./deployment.service');
+  if (deploymentService.isProjectLocked(project.id) || (await deploymentService.hasBuildingDeployment(project.id))) {
+    logger.info(`[WEBHOOK] Deployment already in progress for project ${project.name}. Skipping.`);
+    return { status: 'ignored', message: 'A deployment is already in progress for this project' };
+  }
+
   // Create new deployment record with status = BUILDING and source = WEBHOOK
   const deploymentResult = await pool.query(
     `INSERT INTO deployments (project_id, commit_hash, status, deployment_source, github_delivery_id)
@@ -127,9 +133,14 @@ const processPushWebhook = async (deliveryId, payload) => {
   const deploymentId = deploymentResult.rows[0].id;
   logger.info(`[WEBHOOK] Deployment ${deploymentId.slice(0, 8)} created via webhook push for project ${project.name}`);
 
+  deploymentService.acquireProjectLock(project.id);
+
   // Trigger deployment pipeline asynchronously — DO NOT block HTTP response
   setImmediate(() => {
-    pipelineService.runDeploymentPipeline(deploymentId, project.id, project.user_id);
+    pipelineService.runDeploymentPipeline(deploymentId, project.id, project.user_id).catch((err) => {
+      logger.error(`[WEBHOOK] Unhandled pipeline error for ${deploymentId}: ${err.message}`);
+      deploymentService.releaseProjectLock(project.id);
+    });
   });
 
   return {

@@ -125,35 +125,73 @@ export default function DashboardPage() {
         {/* Stats */}
         <div className="stats-row">
           <div className="stat-box">
-            <div className="stat-box-value">{loading ? '—' : projects.length}</div>
-            <div className="stat-box-label">Projects</div>
+            <div>
+              <div className="stat-box-value">{loading ? '—' : projects.length}</div>
+              <div className="stat-box-label">Total Projects</div>
+            </div>
+            <div className="stat-box-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+              </svg>
+            </div>
           </div>
+
           <div className="stat-box">
-            <div className="stat-box-value">{loading ? '—' : deployments.length}</div>
-            <div className="stat-box-label">Deployments</div>
+            <div>
+              <div className="stat-box-value">{loading ? '—' : deployments.length}</div>
+              <div className="stat-box-label">Total Deployments</div>
+            </div>
+            <div className="stat-box-icon neutral">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="16 18 22 12 16 6" />
+                <polyline points="8 6 2 12 8 18" />
+              </svg>
+            </div>
           </div>
+
           <div className="stat-box">
-            <div className="stat-box-value live">{loading ? '—' : liveCount}</div>
-            <div className="stat-box-label">Live</div>
+            <div>
+              <div className="stat-box-value live">{loading ? '—' : liveCount}</div>
+              <div className="stat-box-label">Live Containers</div>
+            </div>
+            <div className="stat-box-icon live">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              </svg>
+            </div>
           </div>
         </div>
 
         {/* GitHub Connect Section */}
         <div className="github-section">
-          <div className="github-section-text">
-            <h3>GitHub</h3>
-            {githubLoading ? (
-              <p style={{ color: 'var(--text-muted)' }}>Checking connection...</p>
-            ) : githubStatus?.connected ? (
-              <p>
-                GitHub connected as{' '}
-                <strong style={{ color: 'var(--text)' }}>@{githubStatus.username}</strong>
-              </p>
-            ) : (
-              <p>
-                Connect your GitHub account to select repositories and start deploying.
-              </p>
-            )}
+          <div className="github-section-left">
+            <div className="github-section-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.38.6.1.82-.26.82-.57v-2c-3.34.72-4.04-1.61-4.04-1.61-.55-1.38-1.33-1.75-1.33-1.75-1.09-.74.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.49 1 .1-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 3-.4c1.02 0 2.04.13 3 .4 2.28-1.55 3.3-1.23 3.3-1.23.65 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.21.69.82.57C20.56 21.8 24 17.3 24 12c0-6.63-5.37-12-12-12z"/>
+              </svg>
+            </div>
+            <div className="github-section-text">
+              <h3>
+                GitHub Integration
+                {githubStatus?.connected && (
+                  <span className="badge badge-live" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                    <span className="badge-dot" /> Connected
+                  </span>
+                )}
+              </h3>
+              {githubLoading ? (
+                <p style={{ color: 'var(--text-muted)' }}>Checking connection...</p>
+              ) : githubStatus?.connected ? (
+                <p>
+                  Connected as{' '}
+                  <strong style={{ color: 'var(--text)' }}>@{githubStatus.username}</strong> — ready to import and auto-deploy repositories.
+                </p>
+              ) : (
+                <p>
+                  Connect your GitHub account to select repositories and start deploying.
+                </p>
+              )}
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -218,23 +256,26 @@ export default function DashboardPage() {
             ) : (
               projects.slice(0, 5).map((p) => (
                 <div className="project-row" key={p.id}>
-                  <div className="project-row-info">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className="project-row-name">{p.name}</div>
-                      {p.activeDeploymentStatus === 'LIVE' && (
-                        <span style={{ fontSize: '0.75rem', background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: 12, fontWeight: 600 }}>
-                          🟢 Live
-                        </span>
-                      )}
-                    </div>
-                    <div className="project-row-repo" style={{ marginTop: 2 }}>
-                      {p.deploymentUrl ? (
-                        <a href={p.deploymentUrl} target="_blank" rel="noopener noreferrer" className="text-mono" style={{ color: 'var(--primary, #2563eb)' }}>
-                          {p.deploymentUrl}
-                        </a>
-                      ) : (
-                        p.repositoryUrl || p.repositoryName
-                      )}
+                  <div className="project-row-main">
+                    <div className="project-row-avatar">{(p.name || 'P').slice(0, 2)}</div>
+                    <div className="project-row-info">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div className="project-row-name">{p.name}</div>
+                        {p.activeDeploymentStatus === 'LIVE' && (
+                          <span className="badge badge-live" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                            <span className="badge-dot" /> Live
+                          </span>
+                        )}
+                      </div>
+                      <div className="project-row-repo" style={{ marginTop: 2 }}>
+                        {p.deploymentUrl ? (
+                          <a href={p.deploymentUrl} target="_blank" rel="noopener noreferrer" className="text-mono" style={{ color: 'var(--primary, #2563eb)' }}>
+                            {p.deploymentUrl}
+                          </a>
+                        ) : (
+                          p.repositoryUrl || p.repositoryName
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -244,7 +285,7 @@ export default function DashboardPage() {
                       </a>
                     )}
                     <Link to={`/projects/${p.id}`} className="btn btn-ghost btn-sm">
-                      View
+                      View →
                     </Link>
                   </div>
                 </div>

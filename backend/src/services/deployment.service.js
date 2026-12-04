@@ -269,6 +269,22 @@ const appendDeploymentLogs = async (deploymentId, logs) => {
 };
 
 /**
+ * Replace logs on an existing deployment record (used by buffered logger flushes).
+ */
+const setDeploymentLogs = async (deploymentId, logs) => {
+  try {
+    const sanitized = logs ? redactSecrets(logs) : '';
+    await pool.query(`
+      UPDATE deployments
+      SET logs = $1
+      WHERE id = $2
+    `, [sanitized, deploymentId]);
+  } catch (err) {
+    logger.warn(`[DEPLOYMENT] Failed to set logs for ${deploymentId}: ${err.message}`);
+  }
+};
+
+/**
  * Check whether a BUILDING deployment exists for this project.
  */
 const hasBuildingDeployment = async (projectId) => {
@@ -395,7 +411,11 @@ const safeCleanupContainers = async (projectId = null, retentionCount = 2) => {
  */
 const deleteDeployment = async (id, userId) => {
   const deployment = await findById(id, userId);
-  if (!deployment) throw new Error('Deployment not found or unauthorized');
+  if (!deployment) {
+    const err = new Error('Deployment not found or unauthorized');
+    err.statusCode = 404;
+    throw err;
+  }
 
   if (deployment.containerId) {
     const Docker = require('dockerode');
@@ -455,6 +475,7 @@ module.exports = {
   create,
   updateDeployment,
   appendDeploymentLogs,
+  setDeploymentLogs,
   hasBuildingDeployment,
   findPreviousLiveDeployment,
   deleteDeployment,

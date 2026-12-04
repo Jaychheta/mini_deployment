@@ -205,8 +205,8 @@ const getGithubUser = async (token) => {
   if (!email) {
     try {
       const emails = await githubApiGet('/user/emails', token);
-      const primary = emails.find((e) => e.primary) || emails[0];
-      if (primary) email = primary.email;
+      const verifiedPrimary = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified);
+      if (verifiedPrimary) email = verifiedPrimary.email;
     } catch (err) {
       // fallback
     }

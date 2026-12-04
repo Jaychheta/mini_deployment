@@ -39,6 +39,13 @@ export const apiFetch = async (path, options = {}) => {
   const json = await res.json().catch(() => null);
 
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/signup')) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+        window.location.href = '/login';
+      }
+    }
     const message = json?.message || `HTTP ${res.status}`;
     throw new Error(message);
   }

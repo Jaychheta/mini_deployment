@@ -66,7 +66,7 @@ const createLogAccumulator = (deploymentId) => {
       pendingFlush = null;
     }
     try {
-      await deploymentService.appendDeploymentLogs(deploymentId, getLogs());
+      await deploymentService.setDeploymentLogs(deploymentId, getLogs());
     } catch {}
   };
 

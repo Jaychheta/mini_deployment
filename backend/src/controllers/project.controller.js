@@ -61,12 +61,20 @@ const createProject = async (req, res, next) => {
   }
 };
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * GET /api/projects/:id — returns a single project (ownership verified).
  * Returns 404 if the project doesn't exist OR belongs to another user.
  */
 const getProjectById = async (req, res, next) => {
   try {
+    if (!UUID_REGEX.test(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid project ID format. Must be a valid UUID.',
+      });
+    }
     const project = await projectService.findById(req.params.id, req.user.id);
 
     if (!project) {
@@ -92,6 +100,13 @@ const redeployProject = async (req, res, next) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
+
+    if (!UUID_REGEX.test(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid project ID format. Must be a valid UUID.',
+      });
+    }
 
     const project = await projectService.findById(id, userId);
     if (!project) {
@@ -122,28 +137,35 @@ const redeployProject = async (req, res, next) => {
       });
     }
 
+    let lockAcquired = false;
     deploymentService.acquireProjectLock(id);
+    lockAcquired = true;
 
-    const newDeployment = await deploymentService.create({
-      projectId: id,
-      source: 'REDEPLOY',
-    });
+    try {
+      const newDeployment = await deploymentService.create({
+        projectId: id,
+        source: 'REDEPLOY',
+      });
 
-    res.status(202).json({
-      success: true,
-      message: 'Redeployment started for project.',
-      data: {
-        deploymentId: newDeployment.id,
-      },
-    });
+      res.status(202).json({
+        success: true,
+        message: 'Redeployment started for project.',
+        data: {
+          deploymentId: newDeployment.id,
+        },
+      });
 
-    pipelineService.runDeploymentPipeline(newDeployment.id, id, userId, {
-      isRedeploy: true,
-      source: 'REDEPLOY',
-    }).catch((err) => {
-      console.error('[PROJECT_REDEPLOY] Unhandled error:', err);
-      deploymentService.releaseProjectLock(id);
-    });
+      pipelineService.runDeploymentPipeline(newDeployment.id, id, userId, {
+        isRedeploy: true,
+        source: 'REDEPLOY',
+      }).catch((err) => {
+        console.error('[PROJECT_REDEPLOY] Unhandled error:', err);
+        deploymentService.releaseProjectLock(id);
+      });
+    } catch (innerErr) {
+      if (lockAcquired) deploymentService.releaseProjectLock(id);
+      throw innerErr;
+    }
 
   } catch (err) {
     next(err);

@@ -182,34 +182,41 @@ const redeployDeployment = async (req, res, next) => {
       });
     }
 
+    let lockAcquired = false;
     deploymentService.acquireProjectLock(projectId);
+    lockAcquired = true;
 
-    // Create new deployment record
-    const newDeployment = await deploymentService.create({
-      projectId,
-      commitHash: targetDeployment.commitHash,
-      commitMessage: targetDeployment.commitMessage,
-      source: 'REDEPLOY',
-      redeployFromDeploymentId: targetDeployment.id,
-    });
+    try {
+      // Create new deployment record
+      const newDeployment = await deploymentService.create({
+        projectId,
+        commitHash: targetDeployment.commitHash,
+        commitMessage: targetDeployment.commitMessage,
+        source: 'REDEPLOY',
+        redeployFromDeploymentId: targetDeployment.id,
+      });
 
-    res.status(202).json({
-      success: true,
-      message: `Redeployment started for commit ${targetDeployment.commitHash ? targetDeployment.commitHash.slice(0, 7) : 'latest'}.`,
-      data: {
-        deploymentId: newDeployment.id,
-      },
-    });
+      res.status(202).json({
+        success: true,
+        message: `Redeployment started for commit ${targetDeployment.commitHash ? targetDeployment.commitHash.slice(0, 7) : 'latest'}.`,
+        data: {
+          deploymentId: newDeployment.id,
+        },
+      });
 
-    pipelineService.runDeploymentPipeline(newDeployment.id, projectId, userId, {
-      targetCommitSha: targetDeployment.commitHash,
-      isRedeploy: true,
-      redeployFromDeploymentId: targetDeployment.id,
-      source: 'REDEPLOY',
-    }).catch((err) => {
-      console.error('[REDEPLOY] Unhandled pipeline error:', err);
-      deploymentService.releaseProjectLock(projectId);
-    });
+      pipelineService.runDeploymentPipeline(newDeployment.id, projectId, userId, {
+        targetCommitSha: targetDeployment.commitHash,
+        isRedeploy: true,
+        redeployFromDeploymentId: targetDeployment.id,
+        source: 'REDEPLOY',
+      }).catch((err) => {
+        console.error('[REDEPLOY] Unhandled pipeline error:', err);
+        deploymentService.releaseProjectLock(projectId);
+      });
+    } catch (innerErr) {
+      if (lockAcquired) deploymentService.releaseProjectLock(projectId);
+      throw innerErr;
+    }
 
   } catch (err) {
     next(err);
@@ -286,34 +293,41 @@ const rollbackDeployment = async (req, res, next) => {
       });
     }
 
+    let lockAcquired = false;
     deploymentService.acquireProjectLock(projectId);
+    lockAcquired = true;
 
-    // Create rollback deployment record
-    const rollbackRecord = await deploymentService.create({
-      projectId,
-      commitHash: targetDeployment.commitHash,
-      commitMessage: targetDeployment.commitMessage,
-      source: 'ROLLBACK',
-      rollbackFromDeploymentId: targetDeployment.id,
-    });
+    try {
+      // Create rollback deployment record
+      const rollbackRecord = await deploymentService.create({
+        projectId,
+        commitHash: targetDeployment.commitHash,
+        commitMessage: targetDeployment.commitMessage,
+        source: 'ROLLBACK',
+        rollbackFromDeploymentId: targetDeployment.id,
+      });
 
-    res.status(202).json({
-      success: true,
-      message: `Rollback initiated to deployment #${targetDeployment.id.slice(0, 8)} (commit ${targetDeployment.commitHash.slice(0, 7)}).`,
-      data: {
-        deploymentId: rollbackRecord.id,
-      },
-    });
+      res.status(202).json({
+        success: true,
+        message: `Rollback initiated to deployment #${targetDeployment.id.slice(0, 8)} (commit ${targetDeployment.commitHash.slice(0, 7)}).`,
+        data: {
+          deploymentId: rollbackRecord.id,
+        },
+      });
 
-    pipelineService.runDeploymentPipeline(rollbackRecord.id, projectId, userId, {
-      targetCommitSha: targetDeployment.commitHash,
-      isRollback: true,
-      rollbackFromDeploymentId: targetDeployment.id,
-      source: 'ROLLBACK',
-    }).catch((err) => {
-      console.error('[ROLLBACK] Unhandled pipeline error:', err);
-      deploymentService.releaseProjectLock(projectId);
-    });
+      pipelineService.runDeploymentPipeline(rollbackRecord.id, projectId, userId, {
+        targetCommitSha: targetDeployment.commitHash,
+        isRollback: true,
+        rollbackFromDeploymentId: targetDeployment.id,
+        source: 'ROLLBACK',
+      }).catch((err) => {
+        console.error('[ROLLBACK] Unhandled pipeline error:', err);
+        deploymentService.releaseProjectLock(projectId);
+      });
+    } catch (innerErr) {
+      if (lockAcquired) deploymentService.releaseProjectLock(projectId);
+      throw innerErr;
+    }
 
   } catch (err) {
     next(err);
@@ -324,6 +338,32 @@ const rollbackDeployment = async (req, res, next) => {
 const triggerSafeCleanup = async (req, res, next) => {
   try {
     const { projectId } = req.query;
+
+    if (!projectId) {
+      if (req.user.role !== 'ADMIN') {
+        return res.status(403).json({
+          success: false,
+          message: 'Only admins can run platform-wide container cleanup. Provide a projectId you own.',
+        });
+      }
+    } else {
+      if (!UUID_REGEX.test(projectId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid projectId format. Must be a valid UUID.',
+        });
+      }
+      if (req.user.role !== 'ADMIN') {
+        const project = await projectService.findById(projectId, req.user.id);
+        if (!project) {
+          return res.status(404).json({
+            success: false,
+            message: 'Project not found or access denied.',
+          });
+        }
+      }
+    }
+
     const result = await deploymentService.safeCleanupContainers(projectId || null, 2);
     res.status(200).json({
       success: true,
@@ -338,6 +378,12 @@ const triggerSafeCleanup = async (req, res, next) => {
 /** DELETE /api/deployments/:id — stop and remove a deployment */
 const removeDeployment = async (req, res, next) => {
   try {
+    if (!UUID_REGEX.test(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid deployment ID format. Must be a valid UUID.',
+      });
+    }
     await deploymentService.deleteDeployment(req.params.id, req.user.id);
     res.status(200).json({ success: true, message: 'Deployment deleted successfully.' });
   } catch (err) {

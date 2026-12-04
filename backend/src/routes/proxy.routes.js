@@ -4,12 +4,24 @@ const pool = require('../db/pool');
 
 const router = express.Router();
 
+const escapeHtml = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const escapeRegex = (str = '') =>
+  String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * GET /app/:slug/*
  * Proxy requests to the active deployment container for a project.
  */
 router.use('/:slug', async (req, res, next) => {
   const { slug } = req.params;
+  const safeSlug = escapeHtml(slug);
 
   // Ensure trailing slash for root app path so relative assets resolve correctly
   if (req.baseUrl && req.baseUrl === `/app/${slug}` && (req.path === '/' || req.path === '')) {
@@ -19,15 +31,15 @@ router.use('/:slug', async (req, res, next) => {
   }
 
   try {
-    // Find project and its live deployment (case-insensitive name or slug match)
+    // Find project and its live deployment (exact case-insensitive slug or name match, prioritizing slug)
     const query = `
-      SELECT p.id, p.name, d.container_port, d.status 
+      SELECT p.id, p.name, p.access_password, d.container_port, d.status 
       FROM projects p
       JOIN deployments d ON (d.id = p.active_deployment_id OR d.project_id = p.id)
-      WHERE (p.name ILIKE $1 OR p.deployment_slug ILIKE $1)
+      WHERE (LOWER(p.deployment_slug) = LOWER($1) OR LOWER(p.name) = LOWER($1))
         AND d.status = 'LIVE'
         AND d.container_port IS NOT NULL
-      ORDER BY (p.active_deployment_id = d.id) DESC, d.created_at DESC
+      ORDER BY (LOWER(p.deployment_slug) = LOWER($1)) DESC, (p.active_deployment_id = d.id) DESC, d.created_at DESC
       LIMIT 1
     `;
     const { rows } = await pool.query(query, [slug]);
@@ -51,7 +63,7 @@ router.use('/:slug', async (req, res, next) => {
         <body>
           <div class="card">
             <h1>404 — No Live Deployment Found</h1>
-            <p>Project <strong>"${slug}"</strong> does not have an active running container right now.<br>Check deployment history or trigger a new deployment in the dashboard.</p>
+            <p>Project <strong>"${safeSlug}"</strong> does not have an active running container right now.<br>Check deployment history or trigger a new deployment in the dashboard.</p>
             <a href="http://localhost:5173">Go to Dashboard</a>
           </div>
         </body>
@@ -59,7 +71,25 @@ router.use('/:slug', async (req, res, next) => {
       `);
     }
 
-    const { container_port } = rows[0];
+    const { container_port, access_password } = rows[0];
+
+    // Enforce project access password if configured
+    if (access_password) {
+      const authHeader = req.headers.authorization || '';
+      let authorized = false;
+      if (authHeader.startsWith('Basic ')) {
+        const decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf8');
+        const colonIdx = decoded.indexOf(':');
+        const providedPass = colonIdx !== -1 ? decoded.slice(colonIdx + 1) : decoded;
+        if (providedPass === access_password) {
+          authorized = true;
+        }
+      }
+      if (!authorized) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="Protected Deployment"');
+        return res.status(401).send('Authentication required to access this deployment.');
+      }
+    }
 
     // Create dynamic proxy middleware
     const proxy = createProxyMiddleware({
@@ -67,7 +97,7 @@ router.use('/:slug', async (req, res, next) => {
       changeOrigin: true,
       ws: true,
       pathRewrite: {
-        [`^/app/${slug}`]: '',
+        [`^/app/${escapeRegex(slug)}`]: '',
       },
       onError: (err, req, res) => {
         console.error(`[PROXY] Error forwarding to port ${container_port}:`, err.message);
@@ -90,7 +120,7 @@ router.use('/:slug', async (req, res, next) => {
             <body>
               <div class="card">
                 <h1>502 — Container Not Responding</h1>
-                <p>The container for <strong>"${slug}"</strong> on port ${container_port} is not responding.</p>
+                <p>The container for <strong>"${safeSlug}"</strong> on port ${container_port} is not responding.</p>
                 <div class="direct">Direct Container URL: <a href="http://localhost:${container_port}" style="background:none;padding:0;color:#38bdf8;" target="_blank">http://localhost:${container_port}</a></div>
                 <a href="http://localhost:5173">Back to Dashboard</a>
               </div>

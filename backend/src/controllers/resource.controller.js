@@ -7,6 +7,7 @@
  */
 
 const resourceMonitorService = require('../services/resourceMonitorService');
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * GET /api/deployments/:id/resources
@@ -15,6 +16,9 @@ const resourceMonitorService = require('../services/resourceMonitorService');
 const getDeploymentResources = async (req, res, next) => {
   try {
     const deploymentId = req.params.id;
+    if (!UUID_REGEX.test(deploymentId)) {
+      return res.status(400).json({ success: false, message: 'Invalid deployment ID format.' });
+    }
     const userId = req.user.role === 'ADMIN' ? undefined : req.user.id;
 
     const data = await resourceMonitorService.getLatestMetrics(deploymentId, userId);
@@ -43,6 +47,9 @@ const getDeploymentResources = async (req, res, next) => {
 const getDeploymentResourceHistory = async (req, res, next) => {
   try {
     const deploymentId = req.params.id;
+    if (!UUID_REGEX.test(deploymentId)) {
+      return res.status(400).json({ success: false, message: 'Invalid deployment ID format.' });
+    }
     const userId = req.user.role === 'ADMIN' ? undefined : req.user.id;
     const period = req.query.period || '1h';
 
@@ -76,6 +83,9 @@ const getDeploymentResourceHistory = async (req, res, next) => {
 const getProjectResources = async (req, res, next) => {
   try {
     const projectId = req.params.id;
+    if (!UUID_REGEX.test(projectId)) {
+      return res.status(400).json({ success: false, message: 'Invalid project ID format.' });
+    }
     const userId = req.user.role === 'ADMIN' ? undefined : req.user.id;
 
     const summary = await resourceMonitorService.getProjectResourceSummary(projectId, userId);

@@ -21,11 +21,7 @@ const jwt           = require('jsonwebtoken');
 const JWT_SECRET   = process.env.JWT_SECRET   || 'dev-secret-change-in-production';
 const DEFAULT_FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 
-const getFrontendUrl = (req) => {
-  if (req && req.headers && req.headers.host) {
-    const proto = req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'http');
-    return `${proto}://${req.headers.host}`;
-  }
+const getFrontendUrl = () => {
   return DEFAULT_FRONTEND_URL;
 };
 

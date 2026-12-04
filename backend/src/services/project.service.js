@@ -179,11 +179,15 @@ const findAllAdmin = async () => {
      LEFT JOIN deployments d ON d.id = p.active_deployment_id
      ORDER BY p.created_at DESC`
   );
-  return result.rows.map((row) => ({
-    ...formatProject(row),
-    ownerName:  row.owner_name,
-    ownerEmail: row.owner_email,
-  }));
+  return result.rows.map((row) => {
+    const { accessPassword, ...formatted } = formatProject(row);
+    return {
+      ...formatted,
+      hasAccessPassword: !!accessPassword,
+      ownerName:  row.owner_name,
+      ownerEmail: row.owner_email,
+    };
+  });
 };
 
 // ─── Formatter ────────────────────────────────────────────────────────────────
